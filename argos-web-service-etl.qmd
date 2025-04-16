@@ -3,8 +3,10 @@ title: "Argos Web Service ETL"
 author: "John Skinner"
 format: html
 editor: visual
-execute: 
+execute:
   eval: true
+resource_files:
+- files/AWSspecsV1.7.pdf
 ---
 
 ## Introduction
@@ -35,7 +37,7 @@ flowchart LR
 
 ## Functions and code base
 
-All the code for this process will be available in a Github repository. The majority of code is designed to be executed through functions that are contained within three 'source' files saved in the 'util' directory. The functions in source files are loaded in the following code.
+All the code for this process will be available in the [argos-web-service-etl](https://github.com/ADFG-DWC/argos-web-service-etl) DWC Github repository. The majority of code is designed to be executed through functions that are contained within three 'source' files saved in the 'util' directory. The functions in source files are loaded in the following code.
 
 ```{r}
 #| eval: true

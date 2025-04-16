@@ -150,7 +150,7 @@ Figure&nbsp;2: Illustration showing the steps of the Argos web services ETL proc
 </div>
 <section id="functions-and-code-base" class="level2">
 <h2 class="anchored" data-anchor-id="functions-and-code-base">Functions and code base</h2>
-<p>All the code for this process will be available in a Github repository. The majority of code is designed to be executed through functions that are contained within three ‘source’ files saved in the ‘util’ directory. The functions in source files are loaded in the following code.</p>
+<p>All the code for this process will be available in the <a href="https://github.com/ADFG-DWC/argos-web-service-etl">argos-web-service-etl</a> DWC Github repository. The majority of code is designed to be executed through functions that are contained within three ‘source’ files saved in the ‘util’ directory. The functions in source files are loaded in the following code.</p>
 <div class="cell">
 <div class="sourceCode cell-code" id="cb1"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Load argps web service SOAP wrapper functions</span></span>
 <span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>  <span class="fu">source</span>( <span class="st">"util/fct_soap.r"</span> )</span>
@@ -171,17 +171,14 @@ Figure&nbsp;2: Illustration showing the steps of the Argos web services ETL proc
 <p>An SQL query is used to determine the datetime of the last data pull request and then a new data request is sent to Argos for the timespan from the last pull datetime until the current datetime.</p>
 <p>Argos SOAP requests have to limits: 1.) you can only pull the last 20 days and; 2.) the data returned must be less than 2000 locations or an error is returned. To deal with the first limit, all request are automatically checked and reduced to 20 days. To handle the second limit, the function <code>grab_all_by_daterange</code> includes logic that runs a requests, looks for error 2 (i.e., too many locations returned), divides the time period of the initial request in half and resends the request in two parts. This process is iterative and will continue to divide requests until they succeed.</p>
 <div class="cell">
-<div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># create connection with sql server database</span></span>
+<div class="sourceCode cell-code" id="cb2"><pre class="sourceCode r code-with-copy"><code class="sourceCode r"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># create connection with sql server database 'mm_skinner_sandbox'</span></span>
 <span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>srvr_con <span class="ot">&lt;-</span> <span class="fu">create_sql_connection</span>()</span>
 <span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="co"># grab datetime of last pull</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a><span class="co"># datetime of last request in SQL table 'ArgosSoap_payloads'</span></span>
 <span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a>last_pull <span class="ot">&lt;-</span> lubridate<span class="sc">::</span><span class="fu">as_datetime</span>(<span class="fu">get_last_pull</span>(srvr_con))</span>
 <span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="co"># </span><span class="al">TESTING</span><span class="co"> ONLY</span></span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a><span class="co">#last_pull &lt;- last_pull - (20*86400)</span></span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="co"># make Argos SOAP request for latest data save result ('rslt')</span></span>
-<span id="cb2-11"><a href="#cb2-11" aria-hidden="true" tabindex="-1"></a>rslt <span class="ot">&lt;-</span> <span class="fu">grab_all_by_daterange</span>( <span class="at">req_first =</span> last_pull )</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="co"># make Argos SOAP request for latest data save result ('rslt')</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a>rslt <span class="ot">&lt;-</span> <span class="fu">grab_all_by_daterange</span>( <span class="at">req_first =</span> last_pull )</span></code><button title="Copy to Clipboard" class="code-copy-button"><i class="bi"></i></button></pre></div>
 </div>
 </section>
 <section id="saving-data-to-sql-server-database" class="level2">
@@ -196,19 +193,19 @@ Figure&nbsp;2: Illustration showing the steps of the Argos web services ETL proc
 <span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a>  <span class="co"># add process id for tracking</span></span>
 <span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>  pl_df <span class="ot">&lt;-</span> rslt <span class="sc">|&gt;</span> dplyr<span class="sc">::</span><span class="fu">mutate</span>(<span class="at">GrabID =</span> process_id)</span>
 <span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a>  </span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>  <span class="co"># write SOAP payload to SQL table</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>  <span class="co"># write SOAP payload to SQL table 'ArgosSoap_payloads'</span></span>
 <span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a>  rslt <span class="ot">&lt;-</span> <span class="fu">insert_to_argosdata</span>(<span class="at">con =</span> srvr_con,</span>
 <span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>                              <span class="at">dat=</span>pl_df,</span>
-<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>                              <span class="at">tblname =</span> <span class="st">"ArgosSoap_payloads_test"</span>)</span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a>                              <span class="at">tblname =</span> <span class="st">"ArgosSoap_payloads"</span>)</span>
 <span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a>  </span>
 <span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a>  <span class="co"># flatten XML payload to tibble</span></span>
 <span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a>  <span class="cf">if</span>( <span class="fu">is.na</span>(pl_df<span class="sc">$</span>response_size) <span class="sc">==</span> <span class="cn">FALSE</span> ){</span>
 <span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a>    new_fl_df <span class="ot">&lt;-</span> <span class="fu">flatten_all_payloads</span>( <span class="at">sql_payloads =</span> pl_df ) <span class="sc">|&gt;</span> tibble<span class="sc">::</span><span class="fu">as_tibble</span>()</span>
 <span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a>    </span>
-<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    <span class="co"># insert new records</span></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a>    <span class="co"># insert new records in sql table 'ArgosSoap_data'</span></span>
 <span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a>    <span class="cf">if</span>( <span class="fu">nrow</span>(new_fl_df) <span class="sc">&gt;</span> <span class="dv">0</span> ){</span>
 <span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a>      rslt <span class="ot">&lt;-</span> <span class="fu">insert_to_argosdata</span>(<span class="at">con =</span> srvr_con,</span>
-<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>                                <span class="at">dat=</span>new_fl_df, <span class="at">tblname =</span> <span class="st">"ArgosSoap_data_test"</span>)  </span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a>                                <span class="at">dat=</span>new_fl_df, <span class="at">tblname =</span> <span class="st">"ArgosSoap_data"</span>)  </span>
 <span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a>    }</span>
 <span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a>  }</span>
 <span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a>} <span class="cf">else</span> {</span>
@@ -229,7 +226,7 @@ Figure&nbsp;2: Illustration showing the steps of the Argos web services ETL proc
 <section id="summary" class="level1">
 <h1>Summary</h1>
 <p>This document offers a demonstration for how we might improve transparency in our ETLs. By including documentation along with code, processes can be better reviewed and understood across programmers. This improves the ability to hand off or share the duties of maintenance and debugging across various projects.</p>
-<p>This document was last rendered and the data were updated on: 2025-04-16 08:25:44.593</p>
+<p>This document was last rendered and the data were updated on: 2025-04-16 10:21:16.16</p>
 </section>
 <section id="references" class="level1">
 <h1>References</h1>
