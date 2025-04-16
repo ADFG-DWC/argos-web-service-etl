@@ -1,0 +1,147 @@
+---
+title: "Argos Web Service ETL"
+author: "John Skinner"
+format: html
+editor: visual
+execute: 
+  eval: true
+---
+
+## Introduction
+
+In this Quarto generated document I provide a basic description of Argos web services, the methods for requesting data, and the included source code that retrieves data from Argos web services and stores them in ADF&G SQL server databases as scheduled on a server such as POSIT connect.
+
+[Argos CLS](https://telemetry.groupcls.com/argos-solutions/argos-services/) is one of several satellite companies that provides data delivery solutions for wildlife telemetry device manufacturers such as [Lotek](https://www.lotek.com/). Although it is not well advertised on their website, Argos provides an API to access up to 20 days of satellite telemetry data as part of their [standard service](https://www.argos-system.org/products/available-argos-options/). This service uses the Simple Object Access Protocol (SOAP) W3C specifications to deliver data in XML format (@fig-argosinfojpg) as described on [wikipedia](https://en.wikipedia.org/wiki/SOAP) and [here](https://www.w3.org/TR/soap/). Argos provides a description of SOAP requests that can be made and data types that can be delivered by this service in their schema definitions [page](https://ws-argos.cls.fr/argosDws/services/DixService?wsdl) and in a <a href="files/AWSspecsV1.7.pdf" target="_blank">user manual</a> that is not readily available online.
+
+To use the service the following is needed: 1.) the argos services website; 2.) a argos user name and password; and 3.) a method to format, send, and receive data as properly formatted as XML.
+
+![Argos web services infographic that can be found in the Argos Web Services Manual (Page 1)](images/ArgosWS_diagram.JPG){#fig-argosinfojpg}
+
+# Methods
+
+The script described here was written in the R language (`{r} version["version.string"] |> as.character()`) and was contained in functions that were executed during three major steps (@fig-etl) that included: 1.) making a SOAP data request; 2.) transforming XML to flattened data; and 3.) writing the raw XML and any new flattened data to tables in SQL server.
+
+```{mermaid}
+%%| label: fig-etl
+%%| fig-cap: "Illustration showing the steps of the Argos web services ETL process."
+flowchart LR
+  A[(Argos Web Services)] --> D{Make\n SOAP\n request} --> E[XML] --> F{Flatten}
+  C[(SQL Server Database)] --> B{Get\nLast\n Request} --> D
+  D --> A
+  F --> C
+  E --> C
+
+```
+
+## Functions and code base
+
+All the code for this process will be available in a Github repository. The majority of code is designed to be executed through functions that are contained within three 'source' files saved in the 'util' directory. The functions in source files are loaded in the following code.
+
+```{r}
+#| eval: true
+#| output: false
+#| echo: true
+#| warning: false
+
+# Load argps web service SOAP wrapper functions
+  source( "util/fct_soap.r" )
+
+# Load Sql server wrapper functions
+  source( "util/fct_sql.r" )
+
+# Load data etl functions
+  source( "util/fct_etl.r" )
+
+# generate values for tracking the current process
+process_id = format( Sys.time(), format="%Y%m%d%H%M%S")
+process_name='argos-web-service-etl'
+
+```
+
+## Retrieving data from Argos
+
+An SQL query is used to determine the datetime of the last data pull request and then a new data request is sent to Argos for the timespan from the last pull datetime until the current datetime.
+
+Argos SOAP requests have to limits: 1.) you can only pull the last 20 days and; 2.) the data returned must be less than 2000 locations or an error is returned. To deal with the first limit, all request are automatically checked and reduced to 20 days. To handle the second limit, the function `grab_all_by_daterange` includes logic that runs a requests, looks for error 2 (i.e., too many locations returned), divides the time period of the initial request in half and resends the request in two parts. This process is iterative and will continue to divide requests until they succeed.
+
+```{r}
+#| eval: true
+#| output: true
+#| echo: true
+#| warning: false
+
+
+# create connection with sql server database 'mm_skinner_sandbox'
+srvr_con <- create_sql_connection()
+
+# datetime of last request in SQL table 'ArgosSoap_payloads'
+last_pull <- lubridate::as_datetime(get_last_pull(srvr_con))
+
+# make Argos SOAP request for latest data save result ('rslt')
+rslt <- grab_all_by_daterange( req_first = last_pull )
+
+
+```
+## Saving data to SQL server database
+
+If the Argos SOAP request is successful, the raw XML data in the return (i.e., payload) is stored as a text field value in a table to ensure create a permanent archive of the original data. The payload field is then transformed from XML to a data frame (i.e., 'flattened') and also saved in a separate table. 
+
+The flattened table contains location data and statistics describing location certainty. Its important to note that this location data is based on Argos (doppler) estimation and is not very precise as described [here](https://pmc.ncbi.nlm.nih.gov/articles/PMC3656847/). What makes Argos most useful is the ability for device vendors to send custom messages through the satellite system. Among other data, most vendors use this feature to send precise GPS locations that were calculated onboard the device. All vendor specific data are stored as complex XML within the child node named 'messages'. For convenient, 'messages' field is converted to a JSON string and stored in the flattened data frame. 
+
+Because satellite transmission bandwidth is extremely limited and expensive, most vendors compress (and often encrypt) the values sent via Argos; therefore, 'flattening' the messages field only yields a series of 'sensor' values of fixed size (e.g., 1 byte). These values can only be converted to useful data by applying a conversion that is not typically provided to users. Many vendors offer their own ETL service and users can get their data via web browser or API. Other vendors offer software that performs the conversion. Some do both as is the case with Lotek. 
+
+
+
+
+```{r}
+#| eval: true
+#| output: true
+#| echo: true
+#| warning: false
+
+# check the result from the SOAP request
+if( is.null(rslt) == F ){ # successful result?
+  
+  # add process id for tracking
+  pl_df <- rslt |> dplyr::mutate(GrabID = process_id)
+  
+  # write SOAP payload to SQL table 'ArgosSoap_payloads'
+  rslt <- insert_to_argosdata(con = srvr_con,
+                              dat=pl_df,
+                              tblname = "ArgosSoap_payloads")
+  
+  # flatten XML payload to tibble
+  if( is.na(pl_df$response_size) == FALSE ){
+    new_fl_df <- flatten_all_payloads( sql_payloads = pl_df ) |> tibble::as_tibble()
+    
+    # insert new records in sql table 'ArgosSoap_data'
+    if( nrow(new_fl_df) > 0 ){
+      rslt <- insert_to_argosdata(con = srvr_con,
+                                dat=new_fl_df, tblname = "ArgosSoap_data")  
+    }
+  }
+} else {
+  # log failure
+  insert_to_log(field_ls = c(process_id=process_name,
+                             process_log_id=process_id,
+                             msg_type = "warning",
+                             code = 0,
+                             msg_text = paste0("grab_all_by_daterange: result was null"))
+  )
+}
+
+# close connection to sql server
+close_sql_connection()
+
+
+
+```
+# Summary
+
+This document offers a demonstration for how we might improve transparency in our ETLs. By including documentation along with code, processes can be better reviewed and understood across programmers. This improves the ability to hand off or share the duties of maintenance and debugging across various projects.
+
+This document was last rendered and the data were updated on: `{r} print( lubridate::with_tz(last_pull, tz=Sys.timezone() ) )`
+
+# References
+
+<a href="files/AWSspecsV1.7.pdf" target="_blank">Argos Web Service Manual</a>
